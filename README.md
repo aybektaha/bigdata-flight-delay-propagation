@@ -6,9 +6,15 @@ We are studying how delays relate across consecutive flights operated by the sam
 
 ## Current stage
 
-The current milestone covers data auditing, airport time-zone references, and timestamp preparation for the full local 2022 file. The code uses DuckDB and PyArrow. It keeps every source row and marks failed checks. It does not yet contain a Spark pipeline or a validated flight-linking model.
+The current work covers data auditing, airport time-zone references, timestamp preparation, two flight-linking policies, and 64 ground-time sensitivity scenarios with sample composition comparisons. The code uses DuckDB and PyArrow. Source tables remain unchanged, and pair candidates keep rejection reasons. The baseline is not a validated full-rotation model, and there is no Spark pipeline yet.
 
 We have checked one local Parquet file: **4,078,318 flights from January 1 to July 31, 2022**. Its size is about 142.7 MiB. The proposal's roughly 31.7 million flights and 9.8 GB refer to the intended multi-year scope, not data already processed by this repository.
+
+## Where we stopped
+
+The latest completed step compares airport, incoming operating carrier, source month, and incoming-delay groups across all 64 screens. The [composition notes](docs/SAMPLE_COMPOSITION.md) include results and run instructions. All 32 tests passed at this checkpoint.
+
+Next, we will examine scheduled-ground-time groups within incoming-delay strata, keeping coverage and denominators visible. We have not chosen final eligibility thresholds or estimated a minimum turnaround time. The current results are descriptive; buffer simulations, multi-year processing, Spark, and benchmarks remain open.
 
 ## Start here
 
@@ -43,7 +49,7 @@ Run the tests:
 
 For full-file preparation and output validation, follow [the full-data instructions](docs/FULL_DATA_TIMESTAMPS.md). That run produced 3,944,622 consistent timestamp candidates, 133,402 excluded flights, and 294 flagged records, with all source rows preserved.
 
-The scripts read the raw file and write separate reports. They do not change or remove flight records. Running again with the same output name replaces that report. Raw data and generated reports under `data/` stay outside Git.
+The scripts read source files and write separate outputs. The timestamp table preserves every source row; the pair table contains candidates and rejection reasons. Audit commands replace a JSON report when given the same output path. Timestamp preparation and flight linking instead require a new output directory and refuse to overwrite an existing run. Raw data and generated outputs under `data/` stay outside Git.
 
 ## Notes for the team
 
@@ -51,6 +57,10 @@ The scripts read the raw file and write separate reports. They do not change or 
 - [Checking flight timestamps](docs/TIME_MODEL.md): UTC reconstruction, DST cases, and sample results.
 - [Airport time zones](docs/AIRPORT_TIMEZONES.md): the 375-code lookup, source version, historical-code override, and rebuild commands.
 - [Full-file timestamp preparation](docs/FULL_DATA_TIMESTAMPS.md): batch processing, output fields, result counts, validation, and the handoff to flight linking.
+- [First flight-linking baseline](docs/FLIGHT_LINKING.md): same-source-date rules, pair outputs, coverage, rejection counts, and limitations.
+- [Pair review and cross-date comparison](docs/PAIR_REVIEW.md): guarded date boundaries, short and long gaps, measured coverage, and reproducible checks.
+- [Ground-time sensitivity](docs/GAP_SENSITIVITY.md): 64 threshold scenarios, retained coverage, delay summaries, and selection limits.
+- [Sample composition](docs/SAMPLE_COMPOSITION.md): airport, carrier, month and incoming-delay representation across all 64 screens.
 
 ## What we have learned
 
@@ -81,7 +91,11 @@ The checked schema has no `PrimaryDelay` or `LateAircraftDelay` column. We canno
 - [x] Pinned time-zone rules and tested sample timestamp reconstruction
 - [x] Full-file timestamp reconstruction with status counts and preserved source rows
 - [ ] Review flagged records and define their treatment in flight linking
-- [ ] Actual flight linking and scheduled-turnaround eligibility rules
+- [x] First same-source-date flight-linking baseline with explicit rejection reasons
+- [x] First gap review and guarded cross-date policy comparison
+- [x] First sensitivity grid for actual ground-time limits and positive scheduled gaps
+- [x] Compare marginal sample composition across 64 screens
+- [ ] Examine scheduled-gap groups and justify final analysis eligibility
 - [ ] Remaining years, source/license checks, and schema consistency
 - [ ] Spark processing and partitioned Parquet outputs
 - [ ] Controlled single-machine versus Spark benchmarks

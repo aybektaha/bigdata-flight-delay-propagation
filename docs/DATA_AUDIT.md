@@ -201,4 +201,4 @@ Keep the raw file unchanged. Any future cleaning rule should be implemented in c
 
 We have now started a small [time-model prototype](TIME_MODEL.md). It checks explicit airport zones, midnight and date changes, and selected flight examples. Full airport coverage and the distinction between actual links and feasible scheduled pairs still need work before we apply it across the dataset.
 
-The later stages now include an [airport lookup](AIRPORT_TIMEZONES.md) and a [full-file timestamp output](FULL_DATA_TIMESTAMPS.md). Flight pairs, final cleaning rules, Spark, buffer analysis, benchmarks, and multi-year ingestion remain to be done.
+The later stages now include an [airport lookup](AIRPORT_TIMEZONES.md), a [full-file timestamp output](FULL_DATA_TIMESTAMPS.md), and a [first flight-pair baseline](FLIGHT_LINKING.md). Pair plausibility review, final cleaning rules, Spark, buffer analysis, benchmarks, and multi-year ingestion remain to be done.

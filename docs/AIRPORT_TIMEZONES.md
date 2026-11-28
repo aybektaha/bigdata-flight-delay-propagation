@@ -84,4 +84,4 @@ The builder uses the codes actually found in the input, stores their BTS IDs, an
 
 ## What remains
 
-We have a reproducible lookup and have now run [full-file timestamp preparation](FULL_DATA_TIMESTAMPS.md). The next task is to review flagged rows and define actual flight links and scheduled-buffer eligibility. The timestamp output preserves every row; it is not a final cleaned flight table or a rotation model.
+We have a reproducible lookup, [full-file timestamp preparation](FULL_DATA_TIMESTAMPS.md), and a [first flight-linking baseline](FLIGHT_LINKING.md). The next task is to review pair plausibility and refine scheduled-buffer eligibility. These outputs are not a final cleaned flight table or a complete rotation model.

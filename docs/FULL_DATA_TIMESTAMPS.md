@@ -95,7 +95,7 @@ All 14 current tests passed.
 
 The large Parquet output and run report stay under `data/`, outside Git. Each teammate can reproduce them with the same raw file, code, requirements, and reference map. The source and output hashes in the report help identify which run was used. Code-file hashes preserve that information even when running local changes before a commit.
 
-The next task is actual flight linking. Start with timestamp-consistent records that have tail numbers, but decide how excluded and flagged flights interrupt a sequence before filtering them away. Otherwise, a window operation could incorrectly connect flights across a missing leg.
+A [first flight-linking baseline](FLIGHT_LINKING.md) now uses this output. It orders all timestamp-consistent records with tails, then accepts only same-source-date pairs from groups without known excluded or flagged records. This avoids one kind of skipped-record link, but it is deliberately narrow and does not establish complete rotations.
 
 After actual links are checked, define which pairs can be used for scheduled-ground-time analysis. Our earlier JFK/LAX example shows that actual links can have overlapping planned times. Those cases need an explicit rule rather than treating a negative scheduled interval as a usable buffer.
 
