@@ -1,0 +1,11 @@
+{
+  "iata": "ISN",
+  "airport": "Sloulin Field International Airport, Williston, North Dakota",
+  "bts_airport_id": 12389,
+  "zone": "America/Chicago",
+  "first_reviewed_date": "2018-01-01",
+  "closed_on": "2019-10-10",
+  "identity_source": "https://www.govinfo.gov/content/pkg/FR-2019-08-29/pdf/2019-18577.pdf",
+  "offset_source": "https://www.cnatra.navy.mil/tw4/vt27/assets/docs/flight-planning/USIFR-SUP.pdf",
+  "decision": "Use Central time rules for the observed ISN dates. The IFR listing gives UTC-6 in standard time and UTC-5 in daylight time. The FAA closure notice distinguishes ISN from its replacement XWA."
+}

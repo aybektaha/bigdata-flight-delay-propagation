@@ -2,21 +2,21 @@
 
 YZV411E Big Data Analytics project by Aybek Taha Atılgan, Osmancan Sarı, and Yavuz Burak Yalçın.
 
-We are studying how delays relate across consecutive flights operated by the same aircraft. We also plan to compare Spark with single-machine tools and test how different scheduled ground times relate to downstream delays. The [project proposal](proposal/proposal.pdf) describes the research plan.
+We are studying how delays relate across consecutive flights operated by the same aircraft. We also compare local Spark with DuckDB and test how different scheduled ground times relate to downstream delays. The [project proposal](proposal/proposal.pdf) describes the research plan.
 
 ## Current stage
 
-The current work covers data auditing, airport time-zone references, timestamp preparation, two flight-linking policies, and 64 ground-time sensitivity scenarios with sample composition comparisons. The code uses DuckDB and PyArrow. Source tables remain unchanged, and pair candidates keep rejection reasons. The baseline is not a validated full-rotation model, and there is no Spark pipeline yet.
-
-We have checked one local Parquet file: **4,078,318 flights from January 1 to July 31, 2022**. Its size is about 142.7 MiB. The proposal's roughly 31.7 million flights and 9.8 GB refer to the intended multi-year scope, not data already processed by this repository.
+We processed 29,193,782 source rows from January 2018 through July 2022. The UTC checks accepted 28,345,030 flights. Spark and DuckDB agreed on every candidate pair, including the cross-year decisions. We measured local runtime in both engines and tested three buffer rules on 2,719,283 pairs held out from 2022. The team's [multi-year results and run instructions](docs/MULTIYEAR_RESULTS.md) contain the tables for the interim report.
 
 ## Where we stopped
 
-The latest completed step compares airport, incoming operating carrier, source month, and incoming-delay groups across all 64 screens. The [composition notes](docs/SAMPLE_COMPOSITION.md) include results and run instructions. All 32 tests passed at this checkpoint.
+The [annual inventory](docs/ANNUAL_INPUTS.md), [schema audit](docs/ANNUAL_SCHEMA.md), [monthly partition checks](docs/ANNUAL_PARTITIONS.md) and [annual airport maps](docs/ANNUAL_AIRPORT_COVERAGE.md) cover all five files. For the earlier January–July 2022 analysis, see the [observed scheduled-gap results](docs/SCHEDULED_GAP_RESULTS.md) and the [Spark pilot](docs/SPARK_PILOT.md). The interim report can now use the [runtime and buffer figure](docs/figures/multiyear_results.svg) alongside the measured tables. The next step is to write the interpretation and limitations.
 
-Next, we will examine scheduled-ground-time groups within incoming-delay strata, keeping coverage and denominators visible. We have not chosen final eligibility thresholds or estimated a minimum turnaround time. The current results are descriptive; buffer simulations, multi-year processing, Spark, and benchmarks remain open.
+## Continue from the multi-year results
 
-## Start here
+For report writing, use the [measured tables and figure](docs/MULTIYEAR_RESULTS.md). To work on the data, start from the same Git revision and follow the [fresh-clone instructions](docs/MULTIYEAR_RESULTS.md#run-from-the-repository-root). After the pairing check, you can use the local decision files in `data/processed/multiyear_v1/decisions/`. Each pair identifies its two flights by source year and row number. New analyses can read these files and write their own outputs.
+
+## Run the original 2022 pilot
 
 Put `Combined_Flights_2022.parquet` in `data/raw/`. The dataset referenced by the proposal is [Flight Delay Dataset 2018–2022](https://www.kaggle.com/datasets/robikscube/flight-delay-dataset-20182022). Compare your file's hash with the one in the audit notes before comparing results.
 
@@ -70,7 +70,7 @@ Local clock values cannot be used directly as a global flight order. We now chec
 
 An actual flight sequence can have overlapping scheduled times. Our JFK–LAX–JFK example has a 46-minute actual ground interval but a negative scheduled interval. Actual links and feasible scheduled turnaround pairs therefore need separate rules.
 
-For a valid linked pair, we plan to examine:
+For a valid linked pair, we use the following quantities.
 
 ```text
 scheduled ground time = next scheduled departure UTC - previous scheduled arrival UTC
@@ -80,7 +80,7 @@ delay change          = next DepDelay - previous ArrDelay
 
 Timestamp differences must be converted to minutes; subtracting raw HHMM numbers does not give a duration. Scheduled ground time is also not automatically spare buffer above the minimum time needed to turn an aircraft around. Delay changes alone do not establish a causal effect.
 
-The checked schema has no `PrimaryDelay` or `LateAircraftDelay` column. We cannot currently calculate a primary-delay multiplier directly from these fields. Spark speed or memory advantages also remain to be measured.
+The checked schema has no `PrimaryDelay` or `LateAircraftDelay` column. We cannot currently calculate a primary-delay multiplier directly from these fields. The multi-year benchmark reports elapsed time and memory for both local engines.
 
 ## Roadmap
 
@@ -90,15 +90,18 @@ The checked schema has no `PrimaryDelay` or `LateAircraftDelay` column. We canno
 - [x] Sourced airport lookup with complete code coverage for this file
 - [x] Pinned time-zone rules and tested sample timestamp reconstruction
 - [x] Full-file timestamp reconstruction with status counts and preserved source rows
-- [ ] Review flagged records and define their treatment in flight linking
+- [x] Define how flagged records block aircraft/date groups in linking
 - [x] First same-source-date flight-linking baseline with explicit rejection reasons
 - [x] First gap review and guarded cross-date policy comparison
 - [x] First sensitivity grid for actual ground-time limits and positive scheduled gaps
 - [x] Compare marginal sample composition across 64 screens
-- [ ] Examine scheduled-gap groups and justify final analysis eligibility
-- [ ] Remaining years, source/license checks, and schema consistency
-- [ ] Spark processing and partitioned Parquet outputs
-- [ ] Controlled single-machine versus Spark benchmarks
-- [ ] Buffer analysis, scenarios, visualizations, and final report
+- [x] Examine scheduled-gap groups and document buffer replay eligibility
+- [x] Five annual schemas checked and 55 monthly Parquet partitions verified
+- [ ] Complete source and license review
+- [x] Reproduce 2022 pair decisions with local Spark
+- [x] Extend timestamp preparation and Spark linking across years
+- [x] Controlled local DuckDB and Spark benchmarks
+- [x] Evaluate fixed, airport and airport-by-hour buffer scenarios on held-out flights
+- [ ] Prepare report figures and final write-up
 
 The airport lookup is derived from airportsdata; its [license and attribution](reference/airportsdata-LICENSE.txt) are included. It is a current reference with an explicit historical-code exception, not a complete historical airport register.

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg
+  PUBLIC '-//W3C//DTD SVG 1.0//EN'
+  'http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd'>
+<svg width="880" height="298" preserveAspectRatio="xMinYMin meet" viewBox="0 0 880 298" xmlns="http://www.w3.org/2000/svg" version="1.0" fill-rule="evenodd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="clip">
+		<rect x="0" y="0" width="880" height="298"/>
+	</clipPath>
+	<g id="group" transform="scale(1,-1) translate(0,-298)" style="clip-path: url(#clip)">
+		<g transform="">
+			<rect x="0" y="0" width="880" height="298" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(100%,100%,100%); fill-rule: evenodd;"/>
+			<text x="20" y="268" style="font-family: Helvetica-Bold; font-size: 17px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,536) scale(1,-1)">Local pairing runtime</text>
+			<text x="20" y="245" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,490) scale(1,-1)">Seconds, median of two runs per engine</text>
+			<g transform="">
+				<g transform="">
+					<g transform="">
+						<path d="M 48,70 L 316,70 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform="">
+						<path d="M 48,70 L 48,65 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 137.333333,70 L 137.333333,65 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 226.666667,70 L 226.666667,65 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 316,70 L 316,65 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,48,65)">
+							<text x="-2.5" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-20) scale(1,-1)">0</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,137.333333,65)">
+							<text x="-5.0" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-20) scale(1,-1)">10</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,226.666667,65)">
+							<text x="-5.0" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-20) scale(1,-1)">20</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,316,65)">
+							<text x="-5.0" y="-10.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-20) scale(1,-1)">30</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<g transform="">
+						<path d="M 48,70 L 48,218 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform="">
+						<path d="M 48,70 L 43,70 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 48,107 L 43,107 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 48,144 L 43,144 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 48,181 L 43,181 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+						<path d="M 48,218 L 43,218 Z" style="stroke: rgb(32%,40%,45%); stroke-linecap: butt; stroke-width: 1;"/>
+					</g>
+					<g transform="">
+						<g transform=" matrix(1,0,0,1,43,70)">
+							<text x="-5.0" y="-4.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-8) scale(1,-1)">0</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,43,107)">
+							<text x="-10.0" y="-4.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-8) scale(1,-1)">10</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,43,144)">
+							<text x="-10.0" y="-4.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-8) scale(1,-1)">20</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,43,181)">
+							<text x="-10.0" y="-4.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-8) scale(1,-1)">30</text>
+						</g>
+						<g transform=" matrix(1,0,0,1,43,218)">
+							<text x="-10.0" y="-4.0" style="font-family: Times-Roman; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,-8) scale(1,-1)">40</text>
+						</g>
+					</g>
+				</g>
+				<g transform="">
+					<polyline points="63.2943 78.39925, 96.26664 94.76191, 176.7825 135.37, 308.7978 200.7992" style="stroke: rgb(67%,33%,14%); stroke-linecap: round; stroke-width: 2.5; fill: None; fill-rule: evenodd;"/>
+					<polyline points="63.2943 74.56665, 96.26664 84.6564, 176.7825 109.0482, 308.7978 148.6703" style="stroke: rgb(15%,39%,51%); stroke-linecap: round; stroke-width: 2.5; fill: None; fill-rule: evenodd;"/>
+				</g>
+			</g>
+			<path d="M 85,17 L 101,17 Z" style="stroke: rgb(67%,33%,14%); stroke-linecap: butt; stroke-width: 2.5;"/>
+			<text x="107" y="14" style="font-family: Helvetica; font-size: 10px;fill: rgb(67%,33%,14%); stroke:none;" transform="translate(0,28) scale(1,-1)">Spark</text>
+			<path d="M 175,17 L 191,17 Z" style="stroke: rgb(15%,39%,51%); stroke-linecap: butt; stroke-width: 2.5;"/>
+			<text x="197" y="14" style="font-family: Helvetica; font-size: 10px;fill: rgb(15%,39%,51%); stroke:none;" transform="translate(0,28) scale(1,-1)">DuckDB</text>
+			<text x="115.83" y="39" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,78) scale(1,-1)">Source rows (millions)</text>
+			<text x="367" y="268" style="font-family: Helvetica-Bold; font-size: 17px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,536) scale(1,-1)">Turnaround policies on 2022 flights</text>
+			<text x="367" y="245" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,490) scale(1,-1)">Minutes per pair across 2,719,283 held-out turns</text>
+			<text x="515" y="218" style="font-family: Helvetica-Bold; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,436) scale(1,-1)">Modeled delay</text>
+			<text x="703" y="218" style="font-family: Helvetica-Bold; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,436) scale(1,-1)">Added ground time</text>
+			<text x="367" y="193" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,386) scale(1,-1)">Unchanged</text>
+			<rect x="515" y="192" width="60.904280650450914" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="580.9042806504509" y="192" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,384) scale(1,-1)">6.77</text>
+			<rect x="703" y="192" width="0" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="708.0" y="192" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,384) scale(1,-1)">0.00</text>
+			<text x="367" y="170" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,340) scale(1,-1)">75th / Fixed</text>
+			<rect x="515" y="169" width="57.666808861012214" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="577.6668088610122" y="169" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,338) scale(1,-1)">6.41</text>
+			<rect x="703" y="169" width="7.334299519395358" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="715.3342995193954" y="169" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,338) scale(1,-1)">0.81</text>
+			<text x="367" y="147" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,294) scale(1,-1)">75th / Airport</text>
+			<rect x="515" y="146" width="57.67767327142349" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="577.6776732714235" y="146" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,292) scale(1,-1)">6.41</text>
+			<rect x="703" y="146" width="7.316267346440554" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="715.3162673464406" y="146" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,292) scale(1,-1)">0.81</text>
+			<text x="367" y="124" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,248) scale(1,-1)">75th / Airport and hour</text>
+			<rect x="515" y="123" width="57.26031291967024" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="577.2603129196702" y="123" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,246) scale(1,-1)">6.36</text>
+			<rect x="703" y="123" width="7.696742781653484" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="715.6967427816535" y="123" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,246) scale(1,-1)">0.86</text>
+			<text x="367" y="101" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,202) scale(1,-1)">90th / Fixed</text>
+			<rect x="515" y="100" width="41.35416799207735" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="561.3541679920774" y="100" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,200) scale(1,-1)">4.59</text>
+			<rect x="703" y="100" width="100.75425139641584" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="808.7542513964158" y="100" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,200) scale(1,-1)">11.19</text>
+			<text x="367" y="78" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">90th / Airport</text>
+			<rect x="515" y="77" width="40.99823142655521" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="560.9982314265552" y="77" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,154) scale(1,-1)">4.56</text>
+			<rect x="703" y="77" width="104.48907194456785" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="812.4890719445679" y="77" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,154) scale(1,-1)">11.61</text>
+			<text x="367" y="55" style="font-family: Helvetica; font-size: 10px;fill: rgb(9%,17%,23%); stroke:none;" transform="translate(0,110) scale(1,-1)">90th / Airport and hour</text>
+			<rect x="515" y="54" width="39.18431253053677" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(15%,39%,51%); fill-rule: evenodd;"/>
+			<text x="559.1843125305368" y="54" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,108) scale(1,-1)">4.35</text>
+			<rect x="703" y="54" width="105.52719184622447" height="8" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(67%,33%,14%); fill-rule: evenodd;"/>
+			<text x="813.5271918462245" y="54" style="font-family: Helvetica; font-size: 10px;fill: rgb(32%,40%,45%); stroke:none;" transform="translate(0,108) scale(1,-1)">11.73</text>
+		</g>
+	</g>
+</svg>
