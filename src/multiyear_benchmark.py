@@ -20,10 +20,18 @@ SUMMARY = """SELECT yr, next_year, baseline, guarded, count(*) AS n,
     FROM ({query}) p GROUP BY yr, next_year, baseline, guarded"""
 
 
-def run(engine, threads, trial, keep, bucket_list):
-    directory = ROOT / 'runs'
-    directory.mkdir(exist_ok=True)
-    name = f'{engine}_{threads}_{trial}'
+def run_name(engine, threads, trial, shuffle_partitions=None):
+    if shuffle_partitions is None:
+        return f'{engine}_{threads}_{trial}'
+    if engine != 'spark' or shuffle_partitions < 1:
+        raise ValueError('Shuffle partitions must be positive and apply only to Spark')
+    return f'{engine}_{threads}_p{shuffle_partitions}_{trial}'
+
+
+def run(engine, threads, trial, keep, bucket_list, shuffle_partitions=None, directory=None):
+    directory = directory or ROOT / 'runs'
+    directory.mkdir(parents=True, exist_ok=True)
+    name = run_name(engine, threads, trial, shuffle_partitions)
     report_path = directory / f'{name}.json'
     if report_path.exists():
         raise FileExistsError(report_path)
@@ -33,7 +41,7 @@ def run(engine, threads, trial, keep, bucket_list):
         from pyspark.sql import SparkSession
         spark = (SparkSession.builder.appName(name).master(f'local[{threads}]')
                  .config('spark.ui.enabled', 'false').config('spark.sql.session.timeZone', 'UTC')
-                 .config('spark.ui.showConsoleProgress', 'false').config('spark.sql.shuffle.partitions', '16')
+                 .config('spark.ui.showConsoleProgress', 'false').config('spark.sql.shuffle.partitions', str(shuffle_partitions or 16))
                  .config('spark.sql.adaptive.enabled', 'false')
                  .config('spark.eventLog.enabled', 'true').config('spark.eventLog.compress','false')
                  .config('spark.eventLog.dir', Path(events.name).resolve().as_uri()).getOrCreate())
@@ -111,6 +119,7 @@ def run(engine, threads, trial, keep, bucket_list):
             raise RuntimeError('Missing timed Spark stage metrics')
     events.cleanup()
     report = dict(shuffle_bytes_written=shuffle_bytes,engine=engine, version=version, threads=threads, trial=trial,
+                  shuffle_partitions=(shuffle_partitions or 16) if engine == 'spark' else None,
                   platform=platform.platform(), query_sha256=file_hash(QUERY),
                   code_sha256=file_hash(Path(__file__)), max_rss_os_units=rss,
                   input_reports={y:file_hash(ROOT/f'utc_{y}/report.json') for y in range(2018, 2023)},
@@ -127,5 +136,8 @@ if __name__ == '__main__':
     parser.add_argument('--trial', type=int, required=True)
     parser.add_argument('--keep', action='store_true')
     parser.add_argument('--buckets', type=int, default=BUCKETS)
+    parser.add_argument('--shuffle-partitions', type=int)
+    parser.add_argument('--output-dir', type=Path)
     args = parser.parse_args()
-    run(args.engine, args.threads, args.trial, args.keep, range(args.buckets))
+    run(args.engine, args.threads, args.trial, args.keep, range(args.buckets),
+        args.shuffle_partitions, args.output_dir)

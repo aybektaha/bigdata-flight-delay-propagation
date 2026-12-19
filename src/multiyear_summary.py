@@ -14,7 +14,7 @@ def load(path):
     return json.loads(path.read_text())
 
 
-def summaries(runs):
+def validate_runs(runs):
     reference = runs[0]
     for run in runs:
         if run['query_sha256'] != reference['query_sha256'] or run['input_reports'] != reference['input_reports']:
@@ -28,6 +28,11 @@ def summaries(runs):
                 return sorted(json.dumps(row, sort_keys=True) for row in rows)
             if normalized(a['groups']) != normalized(b['groups']):
                 raise ValueError('Engine aggregates differ')
+
+
+def summaries(runs):
+    validate_runs(runs)
+    reference = runs[0]
     scales = []
     for n in [1, 3, 8, 16]:
         inputs = reference['results'][:n]
