@@ -57,6 +57,16 @@ class ClusterSummaryTests(unittest.TestCase):
         self.assertEqual([r['efficiency'] for r in table], [1.0, 100/120, 0.625])
         self.assertEqual([r['step_speedup'] for r in table], [None, 100/60, 1.5])
 
+    def test_ssd_clusters_carry_their_disk_and_stay_out_of_scaling(self):
+        with TemporaryDirectory() as folder:
+            for cluster, executors, seconds in [('a', 2, 100.0), ('a-ssd', 2, 90.0), ('b', 4, 60.0)]:
+                for trial in (1, 2):
+                    report(folder, trial, seconds, cluster, executors)
+            summary = summarize(cluster_trials(Path(folder)))
+        self.assertEqual({r['source']: (r['disk_type'], r['disk_gb']) for r in summary},
+                         {'a': ('pd-standard', 50), 'a-ssd': ('pd-ssd', 100), 'b': ('pd-standard', 50)})
+        self.assertEqual([(r['source'], r['speedup']) for r in scaling(summary)], [('a', 1.0), ('b', 100/60)])
+
 
 if __name__ == '__main__':
     unittest.main()

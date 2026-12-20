@@ -11,7 +11,10 @@ from src.cluster_benchmark import BUCKETS, run_name
 RUNS = Path('data/processed/multiyear_v1/cluster_runs')
 LOCAL = Path('data/processed/multiyear_v1/local_matrix')
 LOCAL_MACHINE = 'Apple M4'
-CONFIG = ('source', 'engine', 'machine', 'executors', 'cores', 'shuffle_partitions', 'cache')
+# The reports do not record the boot disk. The cluster name carries it.
+STANDARD, SSD = ('pd-standard', 50), ('pd-ssd', 100)
+CONFIG = ('source', 'engine', 'machine', 'disk_type', 'disk_gb', 'executors', 'cores', 'shuffle_partitions',
+          'cache')
 SAME = ('version', 'java', 'query_sha256', 'code_sha256', 'reference_sha256')
 
 
@@ -24,6 +27,7 @@ def cluster_trials(directory):
         cluster, executors, settings = run['cluster'], run['executors'], run['spark_settings']
         name = run_name(cluster['name'], run['shuffle_partitions'], run['cache'], run['trial'])
         machines = {cluster['driver_machine_type'], *cluster['executor_nodes'].values()}
+        disk_type, disk_gb = SSD if cluster['name'].endswith('-ssd') else STANDARD
         first = first or run
         if (path.stem != name or run['matches_reference'] is not True or len(run['results']) != BUCKETS
                 or len(machines) != 1 or settings['spark.sql.adaptive.enabled'] != 'false'
@@ -31,7 +35,7 @@ def cluster_trials(directory):
                 or any(run[k] != first[k] for k in SAME)):
             raise ValueError(f'Unchecked or unexpected run: {path.name}')
         rows.append(dict(source=cluster['name'], engine=run['engine'], machine=machines.pop(),
-                         executors=executors['registered'],
+                         disk_type=disk_type, disk_gb=disk_gb, executors=executors['registered'],
                          cores=executors['registered']*int(settings['spark.executor.cores']),
                          shuffle_partitions=run['shuffle_partitions'], cache='on' if run['cache'] else 'off',
                          trial=run['trial'], seconds=run['seconds'],
@@ -45,8 +49,8 @@ def local_trials(directory):
     with (directory / 'trials.csv').open(newline='') as stream:
         for r in csv.DictReader(stream):
             spark = r['engine'] == 'spark'
-            rows.append(dict(source='local', engine=r['engine'], machine=LOCAL_MACHINE, executors=None,
-                             cores=int(r['threads']),
+            rows.append(dict(source='local', engine=r['engine'], machine=LOCAL_MACHINE, disk_type=None,
+                             disk_gb=None, executors=None, cores=int(r['threads']),
                              shuffle_partitions=int(r['shuffle_partitions']) if spark else None,
                              cache='off' if spark else None, trial=int(r['trial']),
                              seconds=float(r['seconds']), cache_fill_seconds=None,
@@ -94,8 +98,9 @@ def check_local(summary, directory):
 def scaling(summary):
     groups, table = {}, []
     for row in summary:
-        key = row['engine'], row['machine'], row['shuffle_partitions'], row['cache']
-        groups.setdefault(key, []).append(row)
+        if row['disk_type'] != SSD[0]:
+            key = row['engine'], row['machine'], row['shuffle_partitions'], row['cache']
+            groups.setdefault(key, []).append(row)
     for sizes in groups.values():
         sizes = sorted(sizes, key=lambda r: r['cores'])
         if len(sizes) < 2:

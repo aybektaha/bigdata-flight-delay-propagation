@@ -1,15 +1,17 @@
 # Dataproc cluster results
 
-We ran the flight-pairing benchmark on four Dataproc clusters and compared it with the local runs. Each cluster ran 24 measured jobs: 8, 16, 32 and 64 shuffle partitions, with and without the cache, three times each. All 96 runs returned the same grouped counts and sums as the DuckDB reference. The [cluster benchmark guide](CLUSTER_BENCHMARK.md) describes the job and the commands.
+We ran the flight-pairing benchmark on six Dataproc clusters and compared it with the local runs. Four clusters with standard boot disks each ran 24 measured jobs: 8, 16, 32 and 64 shuffle partitions, with and without the cache, three times each. Two clusters with SSD boot disks each ran the 12 jobs with 8 and 16 partitions. All 120 runs returned the same grouped counts and sums as the DuckDB reference. The [cluster benchmark guide](CLUSTER_BENCHMARK.md) describes the job and the commands.
 
-| Cluster | Nodes | Machine type | Executors | Executor cores |
-|---|---|---|---:|---:|
-| `bench-n2-single` | single node | n2-standard-4 | 2 | 4 |
-| `bench-n2-w2` | 1 master, 2 workers | n2-standard-4 | 4 | 8 |
-| `bench-n2-w4` | 1 master, 4 workers | n2-standard-4 | 8 | 16 |
-| `bench-e2-w4` | 1 master, 4 workers | e2-standard-4 | 8 | 16 |
+| Cluster | Nodes | Machine type | Boot disks | Executors | Executor cores |
+|---|---|---|---|---:|---:|
+| `bench-n2-single` | single node | n2-standard-4 | pd-standard, 50 GB | 2 | 4 |
+| `bench-n2-w2` | 1 master, 2 workers | n2-standard-4 | pd-standard, 50 GB | 4 | 8 |
+| `bench-n2-w4` | 1 master, 4 workers | n2-standard-4 | pd-standard, 50 GB | 8 | 16 |
+| `bench-e2-w4` | 1 master, 4 workers | e2-standard-4 | pd-standard, 50 GB | 8 | 16 |
+| `bench-n2-single-ssd` | single node | n2-standard-4 | pd-ssd, 100 GB | 2 | 4 |
+| `bench-n2-w4-ssd` | 1 master, 4 workers | n2-standard-4 | pd-ssd, 100 GB | 8 | 16 |
 
-Every run used Spark 4.1.2 and Java 21.0.13 on image `3.0-debian13` in zone `europe-west1-b`, with executors of 2 cores and 4 GB. All requested executors had registered before timing started and were still registered at the end. Times below are seconds for the 16 aircraft groups, shown as mean ± sample standard deviation. One-group trial 0 runs are left out.
+Every run used Spark 4.1.2 and Java 21.0.13 on image `3.0-debian13` in zone `europe-west1-b`, with executors of 2 cores and 4 GB. All requested executors had registered before timing started and were still registered at the end. Times below are seconds for the 16 aircraft groups, shown as mean ± sample standard deviation. One-group trial 0 runs are left out. The sections before [Disk type](#disk-type) use the four clusters with standard disks.
 
 ## Results
 
@@ -26,7 +28,7 @@ Without the cache, the measured time covers the Parquet scan from Cloud Storage,
 | `bench-n2-w4` | 8 | 49.57 ± 0.75 | 50.93 ± 2.47 | 52.35 ± 1.36 | 57.83 ± 3.71 |
 | `bench-e2-w4` | 8 | 55.40 ± 0.80 | 54.56 ± 0.87 | 56.75 ± 0.81 | 61.26 ± 0.64 |
 
-The fastest cluster setting without the cache took **49.57 seconds**, on eight n2 executors with 8 shuffle partitions. The fastest local settings took **15.76 seconds** in Spark and **9.56 seconds** in DuckDB, both with eight threads. No uncached cluster setting came within a factor of three of local Spark.
+The fastest setting in this table took **49.57 seconds**, on eight n2 executors with 8 shuffle partitions. The fastest local settings took **15.76 seconds** in Spark and **9.56 seconds** in DuckDB, both with eight threads. The cluster time is 3.1 times the local Spark time.
 
 ### Speedup and efficiency
 
@@ -98,7 +100,40 @@ Both clusters have one master and four workers with 4 vCPUs each, and both ran e
 
 The e2 cluster was slower in all eight settings, by 6–13%. Its cache fill was also about 9% longer on average. At 64 partitions without the cache, the difference of 3.42 seconds is smaller than the n2 standard deviation of 3.71 seconds, so three runs do not settle that cell. We did not record prices. This is a comparison of time only.
 
+### Disk type
+
+![Run time on pd-standard and pd-ssd boot disks with 2 and 8 executors, at 8 and 16 shuffle partitions, cache off and cache on](figures/cluster_disk_types.png)
+
+`bench-n2-single-ssd` and `bench-n2-w4-ssd` repeat `bench-n2-single` and `bench-n2-w4` with 100 GB `pd-ssd` boot disks in place of 50 GB `pd-standard` ones. The machine type, image, zone, executors and job files are the same. The clusters have no local SSDs, so the boot disks also hold Spark's shuffle files. The SSD clusters ran 8 and 16 shuffle partitions only.
+
+| Nodes | Executors | Cache | Shuffle partitions | pd-standard, 50 GB (s) | pd-ssd, 100 GB (s) | Difference (s) | pd-ssd time over pd-standard time |
+|---|---:|---|---:|---:|---:|---:|---:|
+| single node | 2 | off | 8 | 108.53 ± 1.09 | 107.15 ± 1.12 | -1.37 | -1.3% |
+| single node | 2 | off | 16 | 110.77 ± 1.12 | 110.84 ± 0.43 | +0.07 | +0.1% |
+| single node | 2 | on | 8 | 97.09 ± 0.24 | 98.11 ± 0.70 | +1.02 | +1.0% |
+| single node | 2 | on | 16 | 100.77 ± 1.21 | 100.77 ± 0.48 | 0.00 | 0.0% |
+| 1 master, 4 workers | 8 | off | 8 | 49.57 ± 0.75 | 47.12 ± 0.56 | -2.45 | -4.9% |
+| 1 master, 4 workers | 8 | off | 16 | 50.93 ± 2.47 | 47.60 ± 0.83 | -3.33 | -6.5% |
+| 1 master, 4 workers | 8 | on | 8 | 40.66 ± 0.53 | 37.48 ± 0.38 | -3.19 | -7.8% |
+| 1 master, 4 workers | 8 | on | 16 | 39.95 ± 0.74 | 35.64 ± 0.17 | -4.32 | -10.8% |
+
+On the single node the disk made no difference. The four settings ended between 1.37 seconds faster and 1.02 seconds slower on SSD, about 1% in either direction. On four workers the SSD cluster was faster in all four settings, by 2.45–4.32 seconds, or 5–11%. In each of these settings every SSD run was faster than every standard-disk run.
+
+The disk is not the main bottleneck of this job. The larger and faster disk changed nothing on the single node, where the job is slowest. Its largest gain of 11% is small next to the factor of 2.2 from four times the executors. The fastest uncached SSD setting took 47.12 seconds, still 3.0 times the fastest local Spark time. A run writes about 1.1 GB of shuffle data over its 16 groups, and the SSD clusters wrote exactly as many shuffle bytes as their standard-disk counterparts.
+
+We cannot say how much of the gain on four workers comes from the disk.
+
+- Each disk type ran on one cluster. We did not create two clusters of the same shape to see how much their times differ, and the reports do not record the CPU platform of the nodes.
+- The cache fill was also shorter on the SSD cluster with four workers, 49.33 against 53.48 seconds at 8 partitions and 47.95 against 51.38 at 16. That is a gain of 7–8%, about as large as the gain in the measured time. The fill reads the groups from Cloud Storage, and we do not know whether it touches the disk. A cluster that was faster as a whole would give the same picture.
+- The disks differ in type and in size. These runs cannot separate the two.
+- The reports hold shuffle bytes but no disk read or write rates and no shuffle write or fetch times. They do not show whether cached blocks went to disk.
+- We did not run 32 or 64 partitions, two workers, e2 machines or local SSDs in this comparison, and we did not record prices.
+
+The speedup and efficiency table above uses the standard-disk clusters only. Between the two SSD clusters, the speedup from 2 to 8 executors without the cache was 2.27 at 8 partitions and 2.33 at 16, against 2.19 and 2.17 on standard disks.
+
 ### Local runs in the same format
+
+![Local run time on 1, 2, 4 and 8 threads for Spark with 8 shuffle partitions and for DuckDB](figures/local_scaling.png)
 
 Local runs used Spark 4.0.1 and DuckDB 1.4.5 on an Apple M4 with five runs per setting, as described in the [local benchmark notes](LOCAL_BENCHMARK_MATRIX.md). Local Spark did not cache its input.
 
@@ -136,7 +171,7 @@ Each setting has three runs on one cluster, created once. The standard deviation
 
 The first measured group was slower per row than the other 15 on every cluster, by a factor of 1.3–2.0 on average, even though the job warms up on that group before timing. It holds 5.9% of the rows and took 7–11% of the measured time. The factor was largest on the eight-executor clusters. Leaving the first group out changes the speedups only slightly. For 8 partitions without the cache they become 1.65 and 2.25.
 
-Cached and uncached times measure different intervals. Compare cached runs with each other, and compare the local runs with the uncached cluster runs. The executor shape, the 50 GB standard boot disks, the zone and the image were the same in all runs, and we did not vary them. The cluster reports do not include peak memory.
+Cached and uncached times measure different intervals. Compare cached runs with each other, and compare the local runs with the uncached cluster runs. The executor shape, the zone and the image were the same in all runs, and we did not vary them. The boot disks changed only in the disk type runs. The cluster reports do not include peak memory.
 
 ## Rebuild the tables and figures
 
@@ -150,9 +185,9 @@ python -m src.cluster_summary --local ..\yzv411e-data
 
 The script stops if a report does not match the reference, lacks executors or uses another SQL, job or reference file than the rest. It skips trial 0, recomputes the local means from `trials.csv` and checks them against the local `summary.csv`. It writes three files next to the reports.
 
-- `trials.csv` has one row per run, cluster and local, with the same columns.
+- `trials.csv` has one row per run, cluster and local, with the same columns. `disk_type` and `disk_gb` come from the cluster name, because the reports do not record the boot disk.
 - `summary.csv` gives the number of runs, mean and standard deviation of the measured time, mean cache fill time and mean shuffle bytes for each setting.
-- `scaling.csv` gives the speedup and efficiency of each size against the smallest one, for the n2 clusters and for the local thread counts.
+- `scaling.csv` gives the speedup and efficiency of each size against the smallest one, for the n2 clusters with standard disks and for the local thread counts.
 
 To redraw the figures, install the optional plotting package and run the figure script.
 

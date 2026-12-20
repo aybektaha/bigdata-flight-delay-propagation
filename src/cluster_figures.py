@@ -16,7 +16,9 @@ INK, MUTED, GRID, AXIS, EXCLUDED = '#191919', '#666666', '#e7e7e7', '#c2c2c2', '
 LIGHT, BLUE, DARK = '#84b9f3', '#257de0', '#1757ac'
 COLORS = {'bench-n2-single': '#257de0', 'bench-n2-w2': '#f47230', 'bench-n2-w4': '#00b894',
           'bench-e2-w4': '#f2a600', 'local': '#ee7fac'}
-NUMBERS = ('executors', 'cores', 'shuffle_partitions', 'trials', 'mean_seconds', 'sd_seconds',
+DISKS = {'pd-standard': '#008a17', 'pd-ssd': '#6a4ce2'}
+ENGINES = {'spark': COLORS['local'], 'duckdb': '#008a17'}
+NUMBERS = ('disk_gb', 'executors', 'cores', 'shuffle_partitions', 'trials', 'mean_seconds', 'sd_seconds',
            'mean_cache_fill_seconds')
 BAR = 18
 
@@ -98,8 +100,8 @@ def groups(ax, labels, limit):
 
 
 def executors(rows):
-    sizes = sorted(pick(rows, machine='n2-standard-4', cache='off', shuffle_partitions=8),
-                   key=lambda r: r['executors'])
+    sizes = sorted(pick(rows, machine='n2-standard-4', disk_type='pd-standard', cache='off',
+                        shuffle_partitions=8), key=lambda r: r['executors'])
     best = [min(pick(rows, source='local', engine=e), key=lambda r: r['mean_seconds'])
             for e in ('spark', 'duckdb')]
     figure, (ax,) = frame('Run time by number of executors',
@@ -209,16 +211,62 @@ def machines(rows):
     return figure
 
 
+def disks(rows):
+    figure, axes = frame('pd-standard against pd-ssd boot disks',
+                         'Mean seconds for the 16 aircraft groups on n2-standard-4, 3 runs each. '
+                         'Whiskers show ±1 SD.\nLabels give the change from 50 GB pd-standard to 100 GB '
+                         'pd-ssd. 2 executors share a single node, 8 run on 4 workers.', panels=4)
+    panels = [(name, setting) for name in ('bench-n2-single', 'bench-n2-w4') for setting in ('off', 'on')]
+    for ax, (name, setting) in zip(axes, panels):
+        shift = groups(ax, ['8', '16'], 125)
+        ax.set_xlabel('Shuffle partitions', color=MUTED)
+        for i, p in enumerate((8, 16)):
+            pair = [pick(rows, source=name + end, cache=setting, shuffle_partitions=p)[0]
+                    for end in ('', '-ssd')]
+            for row, side in zip(pair, (-shift, shift)):
+                column(ax, i + side, 0, row['mean_seconds'], DISKS[row['disk_type']])
+                whisker(ax, i + side, row)
+            standard, ssd = pair
+            change = round(100*(ssd['mean_seconds']/standard['mean_seconds'] - 1))
+            note(ax, i, max(r['mean_seconds'] + r['sd_seconds'] for r in pair),
+                 f'{change:+d}%'.replace('-', '−') if change else '0%')
+        ax.set_title(f"{standard['executors']:.0f} executors, cache {setting}", loc='left', fontsize=9,
+                     color=INK, pad=8)
+    legend(axes[3], [(f"{name}, {pick(rows, disk_type=name)[0]['disk_gb']:.0f} GB", color)
+                     for name, color in DISKS.items()], frameon=True, facecolor='white', edgecolor='none',
+           framealpha=1)
+    return figure
+
+
+def threads(rows):
+    local = pick(rows, source='local')
+    counts = sorted({r['cores'] for r in local})
+    figure, (ax,) = frame('Local run time by number of threads',
+                          'Mean seconds for the 16 aircraft groups on an Apple M4, 5 runs each. '
+                          'Whiskers show ±1 SD.\nSpark ran with 8 shuffle partitions and no cache.')
+    shift = groups(ax, [f"{c:.0f} thread{'s' if c > 1 else ''}" for c in counts], 55)
+    for i, cores in enumerate(counts):
+        pair = pick(local, engine='spark', cores=cores, shuffle_partitions=8) + \
+            pick(local, engine='duckdb', cores=cores)
+        for row, side in zip(pair, (-shift, shift)):
+            column(ax, i + side, 0, row['mean_seconds'], ENGINES[row['engine']])
+            whisker(ax, i + side, row)
+            note(ax, i + side, row['mean_seconds'] + row['sd_seconds'], f"{row['mean_seconds']:.1f}")
+    legend(ax, [('Spark, 8 shuffle partitions', ENGINES['spark']), ('DuckDB', ENGINES['duckdb'])])
+    return figure
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--summary', type=Path, default=RUNS / 'summary.csv')
     parser.add_argument('--output', type=Path, default=FIGURES)
     args = parser.parse_args()
     rows = load(args.summary)
-    for name, draw in (('executors', executors), ('shuffle_partitions', partitions), ('cache', cache),
-                       ('machine_types', machines)):
+    for name, draw in (('cluster_executors', executors), ('cluster_shuffle_partitions', partitions),
+                       ('cluster_cache', cache), ('cluster_machine_types', machines),
+                       ('cluster_disk_types', disks), ('local_scaling', threads)):
         figure = draw(rows)
-        figure.savefig(args.output / f'cluster_{name}.png', dpi=200, facecolor='white')
+        figure.savefig(args.output / f'{name}.png', dpi=200, facecolor='white')
         plt.close(figure)
 
 
