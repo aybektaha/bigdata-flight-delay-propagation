@@ -89,14 +89,16 @@ gcloud storage cp "$Data\cluster_reference.json" "$Work/reference.json"
 
 ## Create one cluster at a time
 
-The project quota is 32 vCPUs in total, 24 for E2 and 8 external addresses. The largest cluster uses 20 vCPUs and 5 addresses, so two clusters do not fit side by side.
+The project quota is 32 vCPUs in total, 24 for E2, 8 external addresses and 500 GB of SSD persistent disk. The largest cluster uses 20 vCPUs and 5 addresses, so two clusters do not fit side by side.
 
-| Cluster | Nodes | Machine type | vCPUs | Executors |
-|---|---|---|---:|---:|
-| `bench-n2-single` | single node | n2-standard-4 | 4 | 2 |
-| `bench-n2-w2` | 1 master, 2 workers | n2-standard-4 | 12 | 4 |
-| `bench-n2-w4` | 1 master, 4 workers | n2-standard-4 | 20 | 8 |
-| `bench-e2-w4` | 1 master, 4 workers | e2-standard-4 | 20 | 8 |
+| Cluster | Nodes | Machine type | Boot disks | vCPUs | Executors |
+|---|---|---|---|---:|---:|
+| `bench-n2-single` | single node | n2-standard-4 | pd-standard, 50 GB | 4 | 2 |
+| `bench-n2-w2` | 1 master, 2 workers | n2-standard-4 | pd-standard, 50 GB | 12 | 4 |
+| `bench-n2-w4` | 1 master, 4 workers | n2-standard-4 | pd-standard, 50 GB | 20 | 8 |
+| `bench-e2-w4` | 1 master, 4 workers | e2-standard-4 | pd-standard, 50 GB | 20 | 8 |
+| `bench-n2-single-ssd` | single node | n2-standard-4 | pd-ssd, 100 GB | 4 | 2 |
+| `bench-n2-w4-ssd` | 1 master, 4 workers | n2-standard-4 | pd-ssd, 100 GB | 20 | 8 |
 
 On the single node, the two executors share four vCPUs with the driver and the cluster services.
 
@@ -129,6 +131,8 @@ gcloud dataproc clusters create bench-e2-w4 --project=$Project --region=$Region 
 ```
 
 `--delete-max-idle=60m` deletes a cluster 60 minutes after its last job, and `--delete-max-age=6h` deletes it six hours after creation whatever it is doing. Older `gcloud` releases call these flags `--max-idle` and `--max-age`. Treat both as a safety net and delete the cluster yourself.
+
+For the two SSD clusters, use the single-node and the four-worker command with the new name, `pd-ssd` and `100GB`.
 
 ## Run the benchmark
 
@@ -187,7 +191,23 @@ Check progress from a third window at any time.
 powershell -ExecutionPolicy Bypass -File scripts\cluster_status.ps1
 ```
 
-It copies new reports to `data\processed\multiyear_v1\cluster_runs`, counts the verified runs of each cluster against the 24 expected, and lists the clusters that still exist.
+It copies new reports to `data\processed\multiyear_v1\cluster_runs`, counts the verified runs of each cluster against the 24 expected, or 12 for the SSD clusters, and lists the clusters that still exist.
+
+### Disk type experiment
+
+The two SSD clusters repeat `bench-n2-single` and `bench-n2-w4` with `pd-ssd` boot disks of 100 GB. They run 8 and 16 shuffle partitions only, with and without the cache, three times each. That is 12 runs per cluster after the one-group check.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_cluster_pipeline.ps1 -Terminal SSD -Clusters bench-n2-w4-ssd,bench-n2-single-ssd -Partitions 8,16
+```
+
+`bench-n2-w4-ssd` takes the whole SSD quota of 500 GB, so the two clusters run one after the other in one window. The quota check counts SSD disks along with vCPUs and addresses.
+
+- `-Partitions` lists the shuffle partition settings of the matrix. The default is 8, 16, 32 and 64.
+- `-DiskType` and `-DiskSize` set the boot disks of clusters that have no disk of their own in the script's table. The defaults are `pd-standard` and 50. The two SSD clusters always get `pd-ssd` and 100 GB, and the script refuses to start if these parameters ask for something else.
+- The reports do not record the disk type. The cluster name carries it.
+
+The measured times are in the [disk type results](CLUSTER_RESULTS.md#disk-type).
 
 ## Read the results
 

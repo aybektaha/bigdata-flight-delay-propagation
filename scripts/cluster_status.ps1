@@ -6,7 +6,7 @@ Show how many verified benchmark runs each cluster has and which clusters still 
 powershell -ExecutionPolicy Bypass -File scripts\cluster_status.ps1
 #>
 param(
-    [int]$Target = 24,
+    [int]$Target = 0,
     [string]$Project = 'yzv411e-osmancan-2026',
     [string]$Region = 'europe-west1',
     [string]$Bucket = 'gs://yzv411e-osmancan-data',
@@ -16,7 +16,9 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $Work = "$Bucket/cluster_benchmark"
-$Names = 'bench-n2-single', 'bench-n2-w2', 'bench-n2-w4', 'bench-e2-w4'
+# Matrix runs expected from each cluster. -Target replaces them all.
+$Names = [ordered]@{ 'bench-n2-single' = 24; 'bench-n2-w2' = 24; 'bench-n2-w4' = 24; 'bench-e2-w4' = 24
+                     'bench-n2-single-ssd' = 12; 'bench-n2-w4-ssd' = 12 }
 if (-not $Reports) { $Reports = Join-Path (Split-Path $PSScriptRoot -Parent) 'data\processed\multiyear_v1\cluster_runs' }
 New-Item -ItemType Directory -Force $Reports | Out-Null
 
@@ -28,7 +30,9 @@ if ($global:LASTEXITCODE -ne 0) {
     $copied | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | Select-Object -Last 3 | ForEach-Object { Write-Host "  $($_.Exception.Message)" }
 }
 
-$rows = foreach ($name in $Names) {
+$rows = foreach ($name in $Names.Keys) {
+    $goal = $Names[$name]
+    if ($Target) { $goal = $Target }
     $verified = 0; $mismatched = 0; $smoke = 'missing'
     foreach ($file in Get-ChildItem $Reports -Filter "${name}_p*.json") {
         if ($file.Name -cnotmatch '_p\d+_(cache|nocache)_(\d+)\.json$') { continue }
@@ -41,7 +45,7 @@ $rows = foreach ($name in $Names) {
         elseif ($state -eq 'true') { $verified++ }
         else { $mismatched++ }
     }
-    [pscustomobject]@{ Cluster = $name; Verified = "$verified/$Target"; Remaining = [Math]::Max(0, $Target - $verified)
+    [pscustomobject]@{ Cluster = $name; Verified = "$verified/$goal"; Remaining = [Math]::Max(0, $goal - $verified)
                        NotMatching = $mismatched; SmokeRun = $smoke }
 }
 Write-Host ('Reports with matches_reference true ({0})' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))

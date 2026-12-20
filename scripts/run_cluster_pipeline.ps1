@@ -4,11 +4,17 @@ Run the Dataproc benchmark matrix unattended, one cluster after another.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File scripts\run_cluster_pipeline.ps1 -Terminal A -Clusters bench-n2-single,bench-n2-w2
+
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File scripts\run_cluster_pipeline.ps1 -Terminal SSD -Clusters bench-n2-w4-ssd,bench-n2-single-ssd -Partitions 8,16
 #>
 param(
     [Parameter(Mandatory = $true)][string[]]$Clusters,
     [Parameter(Mandatory = $true)][string]$Terminal,
     [int]$Trials = 3,
+    [string[]]$Partitions = @('8', '16', '32', '64'),
+    [string]$DiskType = 'pd-standard',
+    [int]$DiskSize = 50,
     [string]$Project = 'yzv411e-osmancan-2026',
     [string]$Region = 'europe-west1',
     [string]$Bucket = 'gs://yzv411e-osmancan-data',
@@ -22,7 +28,8 @@ param(
     [int]$MaxAgeHours = 6,
     [int]$MaxCpus = 32,
     [int]$MaxE2Cpus = 24,
-    [int]$MaxAddresses = 8
+    [int]$MaxAddresses = 8,
+    [int]$MaxSsdGb = 500
 )
 
 # gcloud writes progress to stderr, so success is read from exit codes and job states.
@@ -33,7 +40,11 @@ $Table = @{
     'bench-n2-w2'     = @{ Machine = 'n2-standard-4'; Workers = 2; Executors = 4 }
     'bench-n2-w4'     = @{ Machine = 'n2-standard-4'; Workers = 4; Executors = 8 }
     'bench-e2-w4'     = @{ Machine = 'e2-standard-4'; Workers = 4; Executors = 8 }
+    # A row with its own disk keeps it. The other rows take -DiskType and -DiskSize.
+    'bench-n2-single-ssd' = @{ Machine = 'n2-standard-4'; Workers = 0; Executors = 2; DiskType = 'pd-ssd'; DiskSize = 100 }
+    'bench-n2-w4-ssd'     = @{ Machine = 'n2-standard-4'; Workers = 4; Executors = 8; DiskType = 'pd-ssd'; DiskSize = 100 }
 }
+$DiskTypes = 'pd-standard', 'pd-balanced', 'pd-ssd'
 $Broken = 'ERROR', 'ERROR_DUE_TO_UPDATE', 'STOPPED', 'STOPPING', 'DELETING'
 $QuotaError = '[Qq]uota|QUOTA|IN_USE_ADDRESSES|RESOURCE_EXHAUSTED|[Ii]nsufficient|exceeded'
 $Rejected = 'INVALID_ARGUMENT|PERMISSION_DENIED|NOT_FOUND'
@@ -43,6 +54,7 @@ $Utf8 = New-Object Text.UTF8Encoding($false)
 
 # powershell -File passes "a,b" as one string.
 $Clusters = @($Clusters | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Partitions = @($Partitions | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 if (-not $LogDir) { $LogDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'logs' }
 New-Item -ItemType Directory -Force $LogDir | Out-Null
 $LogFile = Join-Path $LogDir ("{0}.log" -f ($Terminal -replace '[^A-Za-z0-9_.-]', '_'))
@@ -84,8 +96,14 @@ function ConvertFrom-GcloudJson([string]$Text) {
     return [pscustomobject]@{ Ok = $true; Items = @($parsed | Where-Object { $null -ne $_ }) }
 }
 
+function Get-Disk([string]$Name) {
+    $spec = $Table[$Name]
+    if ($spec.DiskType) { return [pscustomobject]@{ Type = $spec.DiskType; Size = [int]$spec.DiskSize } }
+    return [pscustomobject]@{ Type = $DiskType; Size = $DiskSize }
+}
+
 function Get-Footprint($Config) {
-    $cpus = 0; $e2 = 0; $nodes = 0
+    $cpus = 0; $e2 = 0; $nodes = 0; $ssd = 0
     foreach ($group in @($Config.masterConfig, $Config.workerConfig, $Config.secondaryWorkerConfig)) {
         if ($null -eq $group -or -not $group.numInstances) { continue }
         $type = ("$($group.machineTypeUri)" -split '/')[-1]
@@ -94,8 +112,13 @@ function Get-Footprint($Config) {
         $nodes += [int]$group.numInstances
         $cpus += $each * [int]$group.numInstances
         if ($type -like 'e2-*') { $e2 += $each * [int]$group.numInstances }
+        # pd-balanced counts against the SSD quota as well.
+        $disk = $group.diskConfig
+        if ($disk -and $disk.bootDiskType -and "$($disk.bootDiskType)" -ne 'pd-standard') {
+            $ssd += [int]$disk.bootDiskSizeGb * [int]$group.numInstances
+        }
     }
-    return [pscustomobject]@{ Cpus = $cpus; E2Cpus = $e2; Addresses = $nodes }
+    return [pscustomobject]@{ Cpus = $cpus; E2Cpus = $e2; Addresses = $nodes; SsdGb = $ssd }
 }
 
 function Get-Clusters {
@@ -107,7 +130,7 @@ function Get-Clusters {
                 $items = @($json.Items | ForEach-Object {
                     $size = Get-Footprint $_.config
                     [pscustomobject]@{ Name = $_.clusterName; State = $_.status.state; Cpus = $size.Cpus
-                                       E2Cpus = $size.E2Cpus; Addresses = $size.Addresses }
+                                       E2Cpus = $size.E2Cpus; Addresses = $size.Addresses; SsdGb = $size.SsdGb }
                 })
                 return [pscustomobject]@{ Ok = $true; Items = $items }
             }
@@ -132,15 +155,18 @@ function Test-Quota([string]$Name) {
     $spec = $Table[$Name]
     $nodes = 1 + $spec.Workers
     $each = [int](($spec.Machine -split '-')[-1])
-    $cpus = $each * $nodes; $e2 = 0; $addresses = $nodes
+    $cpus = $each * $nodes; $e2 = 0; $addresses = $nodes; $ssd = 0
     if ($spec.Machine -like 'e2-*') { $e2 = $cpus }
+    $disk = Get-Disk $Name
+    if ($disk.Type -ne 'pd-standard') { $ssd = $disk.Size * $nodes }
     foreach ($other in @($list.Items | Where-Object { $_.Name -ne $Name })) {
-        $cpus += $other.Cpus; $e2 += $other.E2Cpus; $addresses += $other.Addresses
+        $cpus += $other.Cpus; $e2 += $other.E2Cpus; $addresses += $other.Addresses; $ssd += $other.SsdGb
     }
-    Write-Log ("quota check for {0}: {1}/{2} vCPUs, {3}/{4} E2 vCPUs, {5}/{6} addresses" -f $Name, $cpus, $MaxCpus, $e2, $MaxE2Cpus, $addresses, $MaxAddresses)
+    Write-Log ("quota check for {0}: {1}/{2} vCPUs, {3}/{4} E2 vCPUs, {5}/{6} addresses, {7}/{8} GB SSD" -f $Name, $cpus, $MaxCpus, $e2, $MaxE2Cpus, $addresses, $MaxAddresses, $ssd, $MaxSsdGb)
     if ($cpus -gt $MaxCpus) { return "$cpus vCPUs would exceed the limit of $MaxCpus" }
     if ($e2 -gt $MaxE2Cpus) { return "$e2 E2 vCPUs would exceed the limit of $MaxE2Cpus" }
     if ($addresses -gt $MaxAddresses) { return "$addresses addresses would exceed the limit of $MaxAddresses" }
+    if ($ssd -gt $MaxSsdGb) { return "$ssd GB of SSD disk would exceed the limit of $MaxSsdGb" }
     return ''
 }
 
@@ -180,6 +206,7 @@ function Wait-Cluster([string]$Name) {
 
 function Start-Cluster([string]$Name) {
     $spec = $Table[$Name]
+    $disk = Get-Disk $Name
     foreach ($attempt in 1..3) {
         if ($attempt -gt 1) {
             Write-Log ("{0}: waiting {1}s before attempt {2}/3" -f $Name, $RetrySeconds, $attempt)
@@ -198,12 +225,12 @@ function Start-Cluster([string]$Name) {
             if ($blocked) { Write-Summary ("{0}: not created, {1} (attempt {2}/3)" -f $Name, $blocked, $attempt); continue }
             $create = @('dataproc', 'clusters', 'create', $Name, "--project=$Project", "--region=$Region",
                 "--image-version=$Image", "--master-machine-type=$($spec.Machine)",
-                '--master-boot-disk-type=pd-standard', '--master-boot-disk-size=50GB',
+                "--master-boot-disk-type=$($disk.Type)", "--master-boot-disk-size=$($disk.Size)GB",
                 '--public-ip-address', '--delete-max-idle=60m', "--delete-max-age=${MaxAgeHours}h",
                 '--async', '--format=json')
             if ($spec.Workers) {
                 $create += "--num-workers=$($spec.Workers)", "--worker-machine-type=$($spec.Machine)",
-                    '--worker-boot-disk-type=pd-standard', '--worker-boot-disk-size=50GB'
+                    "--worker-boot-disk-type=$($disk.Type)", "--worker-boot-disk-size=$($disk.Size)GB"
             } else { $create += '--single-node' }
             $r = Invoke-Gcloud $create
             if ($r.Code -ne 0 -and $r.Err -cnotmatch 'ALREADY_EXISTS') {
@@ -212,7 +239,7 @@ function Start-Cluster([string]$Name) {
                 Write-Summary ("{0}: create failed (attempt {1}/3)" -f $Name, $attempt)
                 continue
             }
-            Write-Summary ("{0}: creating ({1}, {2} workers)" -f $Name, $spec.Machine, $spec.Workers)
+            Write-Summary ("{0}: creating ({1}, {2} workers, {3} {4} GB)" -f $Name, $spec.Machine, $spec.Workers, $disk.Type, $disk.Size)
         }
         $state = Wait-Cluster $Name
         if ($state -eq 'RUNNING') { Write-Summary ("{0}: RUNNING" -f $Name); return $true }
@@ -337,7 +364,7 @@ function New-Run([string]$Cluster, [int]$Partitions, [string]$Cache, [int]$Trial
 
 function Get-Runs([string]$Cluster) {
     $runs = @(New-Run $Cluster 16 'off' 0 1)
-    $settings = foreach ($p in 8, 16, 32, 64) { foreach ($c in 'off', 'on') { "$p $c" } }
+    $settings = foreach ($p in $Partitions) { foreach ($c in 'off', 'on') { "$p $c" } }
     foreach ($trial in 1..$Trials) {
         # Same seed and order as Start-BenchMatrix in docs/CLUSTER_BENCHMARK.md.
         foreach ($setting in ($settings | Get-Random -Count $settings.Count -SetSeed (411 + $trial))) {
@@ -420,12 +447,24 @@ function Invoke-Cluster([string]$Name) {
 
 foreach ($name in $Clusters) {
     if (-not $Table.ContainsKey($name)) { Write-Host "Unknown cluster: $name"; exit 2 }
+    $spec = $Table[$name]
+    if ($spec.DiskType -and (($PSBoundParameters.ContainsKey('DiskType') -and $DiskType -ne $spec.DiskType) -or
+            ($PSBoundParameters.ContainsKey('DiskSize') -and $DiskSize -ne $spec.DiskSize))) {
+        Write-Host ("{0} is defined with {1} and {2} GB. Leave out -DiskType and -DiskSize for it." -f $name, $spec.DiskType, $spec.DiskSize)
+        exit 2
+    }
 }
+if (-not $Partitions -or @($Partitions | Where-Object { $_ -notmatch '^[1-9][0-9]*$' })) {
+    Write-Host "Shuffle partitions must be whole numbers: $($Partitions -join ' ')"; exit 2
+}
+if ($DiskTypes -notcontains $DiskType) { Write-Host "Unknown disk type: $DiskType"; exit 2 }
+if ($DiskSize -lt 10) { Write-Host 'A boot disk needs at least 10 GB'; exit 2 }
+$PerCluster = 2 * $Partitions.Count * $Trials
 if (-not (Get-Command $Gcloud -ErrorAction SilentlyContinue)) { Write-Host "Cannot find $Gcloud"; exit 2 }
 
 $Verified = @{}
 $rows = @()
-Write-Summary ("=== terminal {0}: clusters {1}, {2} rounds, log {3}" -f $Terminal, ($Clusters -join ', '), $Trials, $LogFile)
+Write-Summary ("=== terminal {0}: clusters {1}, partitions {2}, {3} rounds, log {4}" -f $Terminal, ($Clusters -join ', '), ($Partitions -join ' '), $Trials, $LogFile)
 foreach ($name in $Clusters) {
     Write-Summary ("=== {0}: start" -f $name)
     $outcome = 'script error'
@@ -437,8 +476,8 @@ foreach ($name in $Clusters) {
     } finally {
         $deleted = @(Remove-Cluster $name)[-1]
     }
-    $rows += [pscustomobject]@{ Cluster = $name; Verified = ('{0}/{1}' -f $Verified[$name], (8 * $Trials)); Outcome = $outcome; Deleted = $deleted }
-    Write-Summary ("=== {0}: {1}, {2}/{3} matrix runs verified, cluster deleted: {4}" -f $name, $outcome, $Verified[$name], (8 * $Trials), $deleted)
+    $rows += [pscustomobject]@{ Cluster = $name; Verified = ('{0}/{1}' -f $Verified[$name], $PerCluster); Outcome = $outcome; Deleted = $deleted }
+    Write-Summary ("=== {0}: {1}, {2}/{3} matrix runs verified, cluster deleted: {4}" -f $name, $outcome, $Verified[$name], $PerCluster, $deleted)
 }
 Write-Summary ("=== terminal {0}: finished" -f $Terminal)
 $rows | Format-Table -AutoSize | Out-String | Write-Host
