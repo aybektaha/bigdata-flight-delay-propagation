@@ -40,6 +40,7 @@ data/
 *.tar.gz
 *.zip
 derby.log
+logs/
 metastore_db/
 spark-warehouse/
 checkpoint/

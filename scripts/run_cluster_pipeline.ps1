@@ -1,0 +1,446 @@
+<#
+.SYNOPSIS
+Run the Dataproc benchmark matrix unattended, one cluster after another.
+
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File scripts\run_cluster_pipeline.ps1 -Terminal A -Clusters bench-n2-single,bench-n2-w2
+#>
+param(
+    [Parameter(Mandatory = $true)][string[]]$Clusters,
+    [Parameter(Mandatory = $true)][string]$Terminal,
+    [int]$Trials = 3,
+    [string]$Project = 'yzv411e-osmancan-2026',
+    [string]$Region = 'europe-west1',
+    [string]$Bucket = 'gs://yzv411e-osmancan-data',
+    [string]$Image = '3.0-debian13',
+    [string]$Gcloud = 'gcloud',
+    [string]$LogDir,
+    [int]$PollSeconds = 30,
+    [int]$RetrySeconds = 120,
+    [int]$MaxPollErrors = 10,
+    [int]$JobTimeoutMinutes = 45,
+    [int]$MaxAgeHours = 6,
+    [int]$MaxCpus = 32,
+    [int]$MaxE2Cpus = 24,
+    [int]$MaxAddresses = 8
+)
+
+# gcloud writes progress to stderr, so success is read from exit codes and job states.
+$ErrorActionPreference = 'Continue'
+$Work = "$Bucket/cluster_benchmark"
+$Table = @{
+    'bench-n2-single' = @{ Machine = 'n2-standard-4'; Workers = 0; Executors = 2 }
+    'bench-n2-w2'     = @{ Machine = 'n2-standard-4'; Workers = 2; Executors = 4 }
+    'bench-n2-w4'     = @{ Machine = 'n2-standard-4'; Workers = 4; Executors = 8 }
+    'bench-e2-w4'     = @{ Machine = 'e2-standard-4'; Workers = 4; Executors = 8 }
+}
+$Broken = 'ERROR', 'ERROR_DUE_TO_UPDATE', 'STOPPED', 'STOPPING', 'DELETING'
+$QuotaError = '[Qq]uota|QUOTA|IN_USE_ADDRESSES|RESOURCE_EXHAUSTED|[Ii]nsufficient|exceeded'
+$Rejected = 'INVALID_ARGUMENT|PERMISSION_DENIED|NOT_FOUND'
+$Missing = 'matched no objects|No URLs matched|NotFound|404'
+$Invariant = [Globalization.CultureInfo]::InvariantCulture
+$Utf8 = New-Object Text.UTF8Encoding($false)
+
+# powershell -File passes "a,b" as one string.
+$Clusters = @($Clusters | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if (-not $LogDir) { $LogDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'logs' }
+New-Item -ItemType Directory -Force $LogDir | Out-Null
+$LogFile = Join-Path $LogDir ("{0}.log" -f ($Terminal -replace '[^A-Za-z0-9_.-]', '_'))
+
+
+function Write-Log([string]$Message) {
+    $line = '{0} {1}{2}' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $Message, [Environment]::NewLine
+    # OneDrive or a virus scanner can hold the file for a moment. Logging must not stop the run.
+    foreach ($try in 1..5) {
+        try { [IO.File]::AppendAllText($LogFile, $line, $Utf8); return }
+        catch { Start-Sleep -Milliseconds 200 }
+    }
+}
+
+function Write-Summary([string]$Message) {
+    Write-Log $Message
+    Write-Host ('{0} {1}' -f (Get-Date).ToString('HH:mm:ss'), $Message)
+}
+
+function Invoke-Gcloud([string[]]$Arguments) {
+    $global:LASTEXITCODE = -1
+    $all = & $Gcloud @Arguments 2>&1
+    $code = $global:LASTEXITCODE
+    $out = @($all | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] } | ForEach-Object { "$_" })
+    $err = @($all | Where-Object { $_ -is [Management.Automation.ErrorRecord] } | ForEach-Object { $_.Exception.Message })
+    $shown = ($Arguments | Where-Object { $_ -notlike '--project=*' -and $_ -notlike '--region=*' }) -join ' '
+    if ($shown.Length -gt 160) { $shown = $shown.Substring(0, 160) + ' ...' }
+    Write-Log ("gcloud {0} -> exit {1}" -f $shown, $code)
+    if ($code -ne 0) {
+        foreach ($line in ($err | Select-Object -Last 8)) { Write-Log "    stderr: $line" }
+    }
+    return [pscustomobject]@{ Code = $code; Out = ($out -join "`n"); Err = ($err -join "`n") }
+}
+
+function ConvertFrom-GcloudJson([string]$Text) {
+    if (-not $Text.Trim()) { return [pscustomobject]@{ Ok = $true; Items = @() } }
+    try { $parsed = $Text | ConvertFrom-Json -ErrorAction Stop }
+    catch { return [pscustomobject]@{ Ok = $false; Items = @() } }
+    return [pscustomobject]@{ Ok = $true; Items = @($parsed | Where-Object { $null -ne $_ }) }
+}
+
+function Get-Footprint($Config) {
+    $cpus = 0; $e2 = 0; $nodes = 0
+    foreach ($group in @($Config.masterConfig, $Config.workerConfig, $Config.secondaryWorkerConfig)) {
+        if ($null -eq $group -or -not $group.numInstances) { continue }
+        $type = ("$($group.machineTypeUri)" -split '/')[-1]
+        $each = 0
+        if ($type -cmatch '-(\d+)$') { $each = [int]$Matches[1] }
+        $nodes += [int]$group.numInstances
+        $cpus += $each * [int]$group.numInstances
+        if ($type -like 'e2-*') { $e2 += $each * [int]$group.numInstances }
+    }
+    return [pscustomobject]@{ Cpus = $cpus; E2Cpus = $e2; Addresses = $nodes }
+}
+
+function Get-Clusters {
+    foreach ($try in 1..3) {
+        $r = Invoke-Gcloud @('dataproc', 'clusters', 'list', "--project=$Project", "--region=$Region", '--format=json')
+        if ($r.Code -eq 0) {
+            $json = ConvertFrom-GcloudJson $r.Out
+            if ($json.Ok) {
+                $items = @($json.Items | ForEach-Object {
+                    $size = Get-Footprint $_.config
+                    [pscustomobject]@{ Name = $_.clusterName; State = $_.status.state; Cpus = $size.Cpus
+                                       E2Cpus = $size.E2Cpus; Addresses = $size.Addresses }
+                })
+                return [pscustomobject]@{ Ok = $true; Items = $items }
+            }
+        }
+        Start-Sleep -Seconds ([Math]::Min($PollSeconds, 10))
+    }
+    return [pscustomobject]@{ Ok = $false; Items = @() }
+}
+
+function Get-ClusterState([string]$Name) {
+    $list = Get-Clusters
+    if (-not $list.Ok) { return 'UNKNOWN' }
+    $found = @($list.Items | Where-Object { $_.Name -eq $Name })
+    if (-not $found) { return 'ABSENT' }
+    return $found[0].State
+}
+
+# Both terminals share one project quota.
+function Test-Quota([string]$Name) {
+    $list = Get-Clusters
+    if (-not $list.Ok) { return 'the cluster list is not available' }
+    $spec = $Table[$Name]
+    $nodes = 1 + $spec.Workers
+    $each = [int](($spec.Machine -split '-')[-1])
+    $cpus = $each * $nodes; $e2 = 0; $addresses = $nodes
+    if ($spec.Machine -like 'e2-*') { $e2 = $cpus }
+    foreach ($other in @($list.Items | Where-Object { $_.Name -ne $Name })) {
+        $cpus += $other.Cpus; $e2 += $other.E2Cpus; $addresses += $other.Addresses
+    }
+    Write-Log ("quota check for {0}: {1}/{2} vCPUs, {3}/{4} E2 vCPUs, {5}/{6} addresses" -f $Name, $cpus, $MaxCpus, $e2, $MaxE2Cpus, $addresses, $MaxAddresses)
+    if ($cpus -gt $MaxCpus) { return "$cpus vCPUs would exceed the limit of $MaxCpus" }
+    if ($e2 -gt $MaxE2Cpus) { return "$e2 E2 vCPUs would exceed the limit of $MaxE2Cpus" }
+    if ($addresses -gt $MaxAddresses) { return "$addresses addresses would exceed the limit of $MaxAddresses" }
+    return ''
+}
+
+function Remove-Cluster([string]$Name) {
+    $deadline = (Get-Date).AddMinutes(20)
+    $existed = $false
+    while ((Get-Date) -lt $deadline) {
+        $state = Get-ClusterState $Name
+        if ($state -eq 'ABSENT') {
+            if ($existed) { Write-Summary ("{0}: deleted, no longer in the cluster list" -f $Name) }
+            else { Write-Summary ("{0}: nothing to delete, not in the cluster list" -f $Name) }
+            return $true
+        }
+        if ($state -ne 'UNKNOWN') {
+            $existed = $true
+            if ($state -ne 'DELETING') {
+                Invoke-Gcloud @('dataproc', 'clusters', 'delete', $Name, "--project=$Project", "--region=$Region", '--quiet', '--async') | Out-Null
+            }
+        }
+        Start-Sleep -Seconds $PollSeconds
+    }
+    Write-Summary ("!!! {0}: STILL IN THE CLUSTER LIST AFTER 20 MINUTES. DELETE IT BY HAND." -f $Name)
+    return $false
+}
+
+function Wait-Cluster([string]$Name) {
+    $deadline = (Get-Date).AddMinutes(20)
+    $absent = 0
+    while ((Get-Date) -lt $deadline) {
+        $state = Get-ClusterState $Name
+        if ($state -eq 'RUNNING' -or $Broken -contains $state) { return $state }
+        if ($state -eq 'ABSENT') { $absent++; if ($absent -ge 2) { return $state } } else { $absent = 0 }
+        Start-Sleep -Seconds $PollSeconds
+    }
+    return 'TIMEOUT'
+}
+
+function Start-Cluster([string]$Name) {
+    $spec = $Table[$Name]
+    foreach ($attempt in 1..3) {
+        if ($attempt -gt 1) {
+            Write-Log ("{0}: waiting {1}s before attempt {2}/3" -f $Name, $RetrySeconds, $attempt)
+            Start-Sleep -Seconds $RetrySeconds
+        }
+        $state = Get-ClusterState $Name
+        if ($state -eq 'UNKNOWN') { Write-Summary ("{0}: cluster list failed (attempt {1}/3)" -f $Name, $attempt); continue }
+        if ($state -eq 'RUNNING') { Write-Summary ("{0}: already RUNNING, reusing it" -f $Name); return $true }
+        if ($Broken -contains $state) {
+            Write-Summary ("{0}: found in state {1}, waiting for its deletion" -f $Name, $state)
+            if (-not (Remove-Cluster $Name)) { continue }
+            $state = 'ABSENT'
+        }
+        if ($state -eq 'ABSENT') {
+            $blocked = Test-Quota $Name
+            if ($blocked) { Write-Summary ("{0}: not created, {1} (attempt {2}/3)" -f $Name, $blocked, $attempt); continue }
+            $create = @('dataproc', 'clusters', 'create', $Name, "--project=$Project", "--region=$Region",
+                "--image-version=$Image", "--master-machine-type=$($spec.Machine)",
+                '--master-boot-disk-type=pd-standard', '--master-boot-disk-size=50GB',
+                '--public-ip-address', '--delete-max-idle=60m', "--delete-max-age=${MaxAgeHours}h",
+                '--async', '--format=json')
+            if ($spec.Workers) {
+                $create += "--num-workers=$($spec.Workers)", "--worker-machine-type=$($spec.Machine)",
+                    '--worker-boot-disk-type=pd-standard', '--worker-boot-disk-size=50GB'
+            } else { $create += '--single-node' }
+            $r = Invoke-Gcloud $create
+            if ($r.Code -ne 0 -and $r.Err -cnotmatch 'ALREADY_EXISTS') {
+                if ($r.Err -cmatch $QuotaError) { Write-Summary ("{0}: quota or address error on create (attempt {1}/3)" -f $Name, $attempt); continue }
+                if ($r.Err -cmatch $Rejected) { Write-Summary ("{0}: create request rejected, see the log" -f $Name); return $false }
+                Write-Summary ("{0}: create failed (attempt {1}/3)" -f $Name, $attempt)
+                continue
+            }
+            Write-Summary ("{0}: creating ({1}, {2} workers)" -f $Name, $spec.Machine, $spec.Workers)
+        }
+        $state = Wait-Cluster $Name
+        if ($state -eq 'RUNNING') { Write-Summary ("{0}: RUNNING" -f $Name); return $true }
+        Write-Summary ("{0}: ended in state {1} (attempt {2}/3)" -f $Name, $state, $attempt)
+    }
+    return $false
+}
+
+function Get-Report([string]$RunName) {
+    foreach ($try in 1..3) {
+        $r = Invoke-Gcloud @('storage', 'cat', "$Work/runs/$RunName.json")
+        if ($r.Code -eq 0) {
+            $state = 'unknown'
+            if ($r.Out -cmatch '"matches_reference":\s*true') { $state = 'true' }
+            elseif ($r.Out -cmatch '"matches_reference":\s*false') { $state = 'false' }
+            $seconds = $null
+            $found = [regex]::Match($r.Out, '(?m)^  "seconds": ([0-9.eE+-]+)')
+            if ($found.Success) { $seconds = [double]::Parse($found.Groups[1].Value, $Invariant) }
+            return [pscustomobject]@{ State = $state; Seconds = $seconds }
+        }
+        if ($r.Err -cmatch $Missing) { return [pscustomobject]@{ State = 'missing'; Seconds = $null } }
+        Start-Sleep -Seconds ([Math]::Min($PollSeconds, 10))
+    }
+    return [pscustomobject]@{ State = 'unknown'; Seconds = $null }
+}
+
+function Wait-Job([string]$JobId) {
+    $deadline = (Get-Date).AddMinutes($JobTimeoutMinutes)
+    $errors = 0
+    while ($true) {
+        $r = Invoke-Gcloud @('dataproc', 'jobs', 'describe', $JobId, "--project=$Project", "--region=$Region", '--format=json')
+        $json = ConvertFrom-GcloudJson $r.Out
+        if ($r.Code -eq 0 -and $json.Ok -and $json.Items) {
+            $errors = 0
+            $state = $json.Items[0].status.state
+            if ('DONE', 'ERROR', 'CANCELLED' -contains $state) {
+                if ($state -ne 'DONE') { Write-Log ("job {0} {1}: {2}" -f $JobId, $state, $json.Items[0].status.details) }
+                return $state
+            }
+        } else {
+            $errors++
+            Write-Log ("job {0}: status query failed ({1}/{2})" -f $JobId, $errors, $MaxPollErrors)
+            if ($errors -ge $MaxPollErrors) { return 'UNKNOWN' }
+        }
+        if ((Get-Date) -gt $deadline) {
+            Write-Log ("job {0}: no result after {1} minutes, cancelling it" -f $JobId, $JobTimeoutMinutes)
+            Invoke-Gcloud @('dataproc', 'jobs', 'kill', $JobId, "--project=$Project", "--region=$Region", '--quiet') | Out-Null
+            return 'TIMEOUT'
+        }
+        Start-Sleep -Seconds $PollSeconds
+    }
+}
+
+# A cluster never gets a second job while an earlier one may still be running.
+function Wait-ActiveJobs([string]$Cluster) {
+    foreach ($try in 1..3) {
+        $r = Invoke-Gcloud @('dataproc', 'jobs', 'list', "--project=$Project", "--region=$Region",
+            "--cluster=$Cluster", '--state-filter=active', '--format=json')
+        $json = ConvertFrom-GcloudJson $r.Out
+        if ($r.Code -eq 0 -and $json.Ok) {
+            foreach ($job in $json.Items) {
+                Write-Log ("{0}: waiting for earlier job {1}" -f $Cluster, $job.reference.jobId)
+                $state = Wait-Job $job.reference.jobId
+                if ($state -eq 'UNKNOWN') { return $false }
+            }
+            return $true
+        }
+        Start-Sleep -Seconds ([Math]::Min($PollSeconds, 10))
+    }
+    return $false
+}
+
+function Submit-Job($Run) {
+    $properties = "spark.executor.instances=$($Run.Executors),spark.executor.cores=2," +
+        'spark.executor.memory=4g,spark.dynamicAllocation.enabled=false'
+    $r = Invoke-Gcloud @('dataproc', 'jobs', 'submit', 'pyspark', "$Work/code/cluster_benchmark.py",
+        "--project=$Project", "--region=$Region", "--cluster=$($Run.Cluster)", "--properties=$properties",
+        "--labels=bench-run=$($Run.Name)", '--async', '--format=json',
+        '--', '--input', $Bucket, '--query', "$Work/code/multiyear_pairs.sql",
+        '--reference', "$Work/reference.json", '--output', "$Work/runs",
+        '--shuffle-partitions', "$($Run.Partitions)", '--cache', $Run.Cache,
+        '--trial', "$($Run.Trial)", '--buckets', "$($Run.Buckets)")
+    if ($r.Code -ne 0) { return $null }
+    $json = ConvertFrom-GcloudJson $r.Out
+    if ($json.Ok -and $json.Items -and $json.Items[0].reference.jobId) { return $json.Items[0].reference.jobId }
+    $found = [regex]::Match($r.Err, 'Job \[([^\]]+)\] submitted')
+    if ($found.Success) { return $found.Groups[1].Value }
+    return $null
+}
+
+function Invoke-Attempt($Run) {
+    $started = Get-Date
+    $result = [pscustomobject]@{ Status = 'failed'; Skipped = $false; Job = ''; JobState = ''; Seconds = $null; Minutes = 0.0 }
+    if (-not (Wait-ActiveJobs $Run.Cluster)) { $result.JobState = 'ACTIVE_JOBS_UNKNOWN'; return $result }
+    $report = Get-Report $Run.Name
+    if ($report.State -eq 'true') { $result.Status = 'ok'; $result.Skipped = $true; $result.Seconds = $report.Seconds; return $result }
+    if ($report.State -eq 'false') { $result.Status = 'mismatch'; return $result }
+    $job = Submit-Job $Run
+    if ($job) {
+        $result.Job = $job
+        $result.JobState = Wait-Job $job
+    } else {
+        # The request may have reached the service before the connection failed.
+        $result.JobState = 'SUBMIT_FAILED'
+        if (-not (Wait-ActiveJobs $Run.Cluster)) { return $result }
+    }
+    $report = Get-Report $Run.Name
+    $result.Seconds = $report.Seconds
+    $result.Minutes = ((Get-Date) - $started).TotalMinutes
+    if ($report.State -eq 'true') { $result.Status = 'ok' }
+    elseif ($report.State -eq 'false') { $result.Status = 'mismatch' }
+    return $result
+}
+
+function New-Run([string]$Cluster, [int]$Partitions, [string]$Cache, [int]$Trial, [int]$Buckets) {
+    $kind = 'nocache'
+    if ($Cache -eq 'on') { $kind = 'cache' }
+    return [pscustomobject]@{ Cluster = $Cluster; Executors = $Table[$Cluster].Executors; Partitions = $Partitions
+                              Cache = $Cache; Trial = $Trial; Buckets = $Buckets
+                              Name = ('{0}_p{1}_{2}_{3}' -f $Cluster, $Partitions, $kind, $Trial) }
+}
+
+function Get-Runs([string]$Cluster) {
+    $runs = @(New-Run $Cluster 16 'off' 0 1)
+    $settings = foreach ($p in 8, 16, 32, 64) { foreach ($c in 'off', 'on') { "$p $c" } }
+    foreach ($trial in 1..$Trials) {
+        # Same seed and order as Start-BenchMatrix in docs/CLUSTER_BENCHMARK.md.
+        foreach ($setting in ($settings | Get-Random -Count $settings.Count -SetSeed (411 + $trial))) {
+            $p, $c = $setting -split ' '
+            $runs += New-Run $Cluster ([int]$p) $c $trial 16
+        }
+    }
+    return $runs
+}
+
+function Format-Number($Value, [string]$Format) {
+    if ($null -eq $Value) { return '?' }
+    return ([double]$Value).ToString($Format, $Invariant)
+}
+
+function Invoke-Cluster([string]$Name) {
+    $deadline = (Get-Date).AddHours($MaxAgeHours)
+    $runs = @(Get-Runs $Name)
+    $target = $runs.Count - 1
+    $script:Verified[$Name] = 0
+    $pending = @()
+    foreach ($run in $runs) {
+        $report = Get-Report $run.Name
+        if ($report.State -eq 'true') { if ($run.Trial -gt 0) { $script:Verified[$Name]++ }; continue }
+        if ($report.State -eq 'false') {
+            Write-Summary ("!!! {0}: MATCHES_REFERENCE IS FALSE IN THE EXISTING REPORT {1}. CLUSTER STOPPED." -f $Name, $run.Name)
+            return 'reference mismatch'
+        }
+        $pending += $run
+    }
+    Write-Summary ("{0}: {1}/{2} matrix runs already verified, {3} runs to do" -f $Name, $script:Verified[$Name], $target, $pending.Count)
+    if (-not $pending) { return 'complete' }
+    if (-not (Start-Cluster $Name)) { return 'cluster not available' }
+
+    $failures = 0
+    foreach ($run in $pending) {
+        $label = 'p{0} {1} trial {2}' -f $run.Partitions, $run.Name.Split('_')[-2], $run.Trial
+        if ($run.Trial -eq 0) { $label = 'smoke run (one group, p16, nocache)' }
+        $ok = $false
+        foreach ($attempt in 1..2) {
+            if ((Get-Date) -gt $deadline) {
+                Write-Summary ("{0}: {1}-hour limit reached, stopping" -f $Name, $MaxAgeHours)
+                return 'time limit'
+            }
+            $state = Get-ClusterState $Name
+            if ($state -ne 'RUNNING' -and $state -ne 'UNKNOWN') {
+                Write-Summary ("{0}: cluster is {1} before {2}" -f $Name, $state, $label)
+                if (-not (Start-Cluster $Name)) { return 'cluster not available' }
+            }
+            $result = Invoke-Attempt $run
+            if ($result.Status -eq 'ok') {
+                $failures = 0
+                $ok = $true
+                if ($run.Trial -gt 0) { $script:Verified[$Name]++ }
+                $note = 'job {0} min' -f (Format-Number $result.Minutes '0.0')
+                if ($result.Skipped) { $note = 'report already there' }
+                Write-Summary ("{0}: {1}: OK, {2} s measured, {3} [{4}/{5}]" -f $Name, $label, (Format-Number $result.Seconds '0.00'), $note, $script:Verified[$Name], $target)
+                break
+            }
+            if ($result.Status -eq 'mismatch') {
+                Write-Summary ("!!! {0}: MATCHES_REFERENCE IS FALSE FOR {1} (JOB {2}). CLUSTER STOPPED." -f $Name, $run.Name, $result.Job)
+                return 'reference mismatch'
+            }
+            $failures++
+            Write-Summary ("{0}: {1}: FAILED, job {2} {3}, attempt {4}/2, {5} failed in a row" -f $Name, $label, $result.Job, $result.JobState, $attempt, $failures)
+            if ($failures -ge 3) {
+                Write-Summary ("{0}: three failed jobs in a row, giving up on this cluster" -f $Name)
+                return 'three failures in a row'
+            }
+        }
+        if (-not $ok -and $run.Trial -eq 0) {
+            Write-Summary ("{0}: the smoke run failed twice, skipping the matrix" -f $Name)
+            return 'smoke run failed'
+        }
+    }
+    if ($script:Verified[$Name] -eq $target) { return 'complete' }
+    return 'incomplete'
+}
+
+
+foreach ($name in $Clusters) {
+    if (-not $Table.ContainsKey($name)) { Write-Host "Unknown cluster: $name"; exit 2 }
+}
+if (-not (Get-Command $Gcloud -ErrorAction SilentlyContinue)) { Write-Host "Cannot find $Gcloud"; exit 2 }
+
+$Verified = @{}
+$rows = @()
+Write-Summary ("=== terminal {0}: clusters {1}, {2} rounds, log {3}" -f $Terminal, ($Clusters -join ', '), $Trials, $LogFile)
+foreach ($name in $Clusters) {
+    Write-Summary ("=== {0}: start" -f $name)
+    $outcome = 'script error'
+    $deleted = $false
+    try {
+        $outcome = @(Invoke-Cluster $name)[-1]
+    } catch {
+        Write-Summary ("!!! {0}: SCRIPT ERROR: {1}" -f $name, $_.Exception.Message)
+    } finally {
+        $deleted = @(Remove-Cluster $name)[-1]
+    }
+    $rows += [pscustomobject]@{ Cluster = $name; Verified = ('{0}/{1}' -f $Verified[$name], (8 * $Trials)); Outcome = $outcome; Deleted = $deleted }
+    Write-Summary ("=== {0}: {1}, {2}/{3} matrix runs verified, cluster deleted: {4}" -f $name, $outcome, $Verified[$name], (8 * $Trials), $deleted)
+}
+Write-Summary ("=== terminal {0}: finished" -f $Terminal)
+$rows | Format-Table -AutoSize | Out-String | Write-Host
+if (@($rows | Where-Object { $_.Outcome -ne 'complete' -or -not $_.Deleted })) { exit 1 }
+exit 0
