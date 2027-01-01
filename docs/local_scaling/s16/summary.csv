@@ -1,0 +1,3 @@
+engine,threads,shuffle_partitions,trials,mean_seconds,sd_seconds,max_peak_rss_mb,mean_shuffle_written_bytes
+spark,8,8,5,373.2257273162,65.8751043721857,6760.480768,17702617512
+duckdb,8,,5,307.68014736640004,22.829159891057582,6885.670912,

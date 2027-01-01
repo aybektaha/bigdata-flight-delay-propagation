@@ -1,0 +1,7 @@
+--- a/src/multiyear_benchmark.py
++++ b/src/multiyear_benchmark.py
+@@ -49,3 +49,3 @@
+     else:
+-        db = duckdb.connect(config={'threads': str(threads), 'memory_limit': '1GB'})
++        db = duckdb.connect(config={'threads': str(threads), 'memory_limit': '8GB'})
+         version = duckdb.__version__

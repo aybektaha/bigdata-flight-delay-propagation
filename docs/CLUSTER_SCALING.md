@@ -6,6 +6,41 @@ On the original data, eight executors were only 2.19 times as fast as two, an ef
 
 Status on 1 January 2027: the data for scale 4 is in the bucket and one check run has passed. The full matrix has not run yet, so there are no speedup results below.
 
+## Local results on the Mac
+
+We ran the same pairing query on an Apple M4 with 16 GB of RAM. Both engines used eight threads. Spark used eight shuffle partitions. Each cell shows the mean and sample standard deviation in seconds over five runs. All 20 runs matched the scaled reference across all 16 groups.
+
+| Input | Rows | Spark 4.0.1 | DuckDB 1.4.5 | Files |
+|---|---:|---:|---:|---|
+| 4x | 116,775,128 | 64.28 ± 3.51 | 53.73 ± 5.29 | [Trials](local_scaling/s4/trials.csv), [summary](local_scaling/s4/summary.csv) |
+| 16x | 467,100,512 | 373.23 ± 65.88 | 307.68 ± 22.83 | [Trials](local_scaling/s16/trials.csv), [summary](local_scaling/s16/summary.csv) |
+
+With four times as many rows, DuckDB took 5.73 times as long and Spark took 5.81 times as long. Spark varied more at 16x, from 307.65 to 447.99 seconds. We also changed its memory setting at 16x, so the Spark ratio includes both changes.
+
+DuckDB ran out of memory twice at 4x with the original 1 GB limit. We restarted the matrix with an 8 GB limit for both sizes. Spark used an 8g driver at both sizes. At 16x we ran out of temporary disk space, then hit a Java heap error during sorting after freeing space. We set `spark.memory.fraction=0.4` for all five successful 16x runs. We finished the DuckDB runs separately and repeated one interrupted Spark trial. The CSV follows the matrix order. The shuffle columns apply only to Spark.
+
+### Repeat the Mac settings
+
+Prepare the scaled inputs and references using the [local instructions](LOCAL_BENCHMARK_MATRIX.md). Use fresh output directories because the runner reuses existing trials. We used a separate source copy to keep the original runner hash for the 1x runs. From the project root, with the Python environment and Spark ready, run the following in a new shell.
+
+```sh
+project_root="$PWD"
+work=$(mktemp -d)
+cp -R src "$work/src"
+cd "$work" || exit 1
+git apply "$project_root/docs/local_scaling/duckdb_8gb.patch"
+run_scale() {
+    "$project_root/.venv/bin/python" -m src.local_benchmark_matrix \
+        --input "$project_root/data/processed/scaled_v1/s$1" \
+        --reference "$project_root/data/processed/multiyear_v1/cluster_reference_s$1.json" \
+        --threads 8 --partitions 8
+}
+export PYSPARK_SUBMIT_ARGS='--driver-memory 8g pyspark-shell'
+run_scale 4
+export PYSPARK_SUBMIT_ARGS='--driver-memory 8g --conf spark.memory.fraction=0.4 pyspark-shell'
+run_scale 16
+```
+
 ## How the data is scaled
 
 `src/scale_data.py` reads the files of each year and aircraft group and writes K copies of the rows. In copy `c`, from 0 to K-1, the tail number gets the suffix `#c`, so `N102NN` becomes `N102NN#0`, `N102NN#1` and so on. Rows without a tail stay as they are. All other columns, their order and their types are unchanged.
