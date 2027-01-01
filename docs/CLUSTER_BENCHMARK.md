@@ -4,6 +4,8 @@ We run the local flight-pairing benchmark on Google Cloud Dataproc. The cluster 
 
 The commands below are for PowerShell on Windows. Creating a cluster and submitting a job cost money. Delete each cluster as soon as its runs finish.
 
+This guide describes the 120 runs on the original data in `cluster_benchmark/runs/`. The job and the pipeline have since gained a data scale. They now read their code from `cluster_benchmark/code_scale/`, write to `cluster_benchmark/runs_scale/` and put the scale in the run name, also at scale 1. See [cluster scaling](CLUSTER_SCALING.md). To repeat the runs below exactly, use commit `a07bfce`.
+
 ## What differs from the local runs
 
 | | Local | Cluster |
