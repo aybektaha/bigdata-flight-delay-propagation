@@ -24,6 +24,26 @@ Results are in `data/processed/multiyear_v1/local_matrix/`.
 
 Our Mac has an Apple M4 with 10 physical and 10 logical cores, 16 GiB of unified memory and macOS 26.5.1. Peak memory is the highest resident memory (RSS) recorded for the DuckDB Python process or the Spark JVM, including warm-up. Query times exclude startup and warm-up.
 
+## Run on replicated data
+
+The [cluster scaling runs](CLUSTER_SCALING.md) use the same flights copied 4 and 16 times. Build the copies and their references from the project root. Scale 16 takes about 8 GB of disk.
+
+```sh
+.venv/bin/python -m src.scale_data data/processed/multiyear_v1 data/processed/scaled_v1/s4 --scale 4 --master 'local[8]'
+.venv/bin/python -m src.cluster_reference data/processed/multiyear_v1 --scale 4
+```
+
+The second command reads `cluster_reference.json` from the same directory and writes `cluster_reference_s4.json` next to it. Copy `cluster_reference.json` from the shared data folder first if it is missing. Then run Spark and DuckDB with 8 threads, five times each.
+
+```sh
+export PYSPARK_SUBMIT_ARGS='--driver-memory 8g pyspark-shell'
+.venv/bin/python -m src.local_benchmark_matrix --input data/processed/scaled_v1/s4 --reference data/processed/multiyear_v1/cluster_reference_s4.json --threads 8 --partitions 8
+```
+
+Use `s16`, `--scale 16` and `cluster_reference_s16.json` for the larger size. Results go to `local_matrix/` inside the scaled directory. Without `--input`, the script behaves as described above.
+
+Local Spark gets 1 GB of memory by default, which is what the runs on the original data used. On a Linux machine with Spark 4.1.2, one aircraft group at scale 16 ran out of memory with 8 threads at 1 GB and at 4 GB, and finished at 8 GB with a peak resident memory of 8.9 GB. Use the same setting for both scales and name it next to the results. DuckDB keeps its 1 GB limit and finished the same group by writing to disk. It needs free space in the working directory.
+
 ## Export the report tables
 
 After the pairing, replay and observation steps in the setup guide, run
