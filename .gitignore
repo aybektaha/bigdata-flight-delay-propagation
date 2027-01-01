@@ -35,6 +35,10 @@ wheels/
 # Big Data & Spark Artifacts
 data/
 *.csv
+!docs/local_scaling/s4/summary.csv
+!docs/local_scaling/s4/trials.csv
+!docs/local_scaling/s16/summary.csv
+!docs/local_scaling/s16/trials.csv
 *.parquet
 *.json.gz
 *.tar.gz
